@@ -150,6 +150,10 @@ func (c *controller) reconcile(ctx context.Context, logger logr.Logger, key, _, 
 	// create a new element and set it in the store
 	entry, err := c.makeStoreEntry(ctx, gce)
 	if err != nil {
+		// a permanently invalid spec must not leave the previous entry serving stale data; transient errors keep it
+		if errors.Is(err, store.ErrInvalidProjection) {
+			c.store.Delete(name)
+		}
 		return err
 	}
 	if err := c.store.Set(name, entry); err != nil {

@@ -237,7 +237,7 @@ func newWithChangesAndObserver(
 	if projections == nil && len(gce.Spec.Projections) > 0 {
 		for _, p := range gce.Spec.Projections {
 			if p.Expression == "" {
-				err := fmt.Errorf("projection %q has no expression: a jmesPath projection from before 1.21 is pruned by the API server, re-apply the entry with expression", p.Name)
+				err := fmt.Errorf("%w: projection %q has no expression: a jmesPath projection from before 1.21 is pruned by the API server, re-apply the entry with expression", store.ErrInvalidProjection, p.Name)
 				eventGen.Add(entryevent.NewErrorEvent(entryevent.ObjectReference(gce), err))
 				cancel()
 				return nil, err
@@ -245,7 +245,7 @@ func newWithChangesAndObserver(
 			prog, errs := compiler.CompileGlobalContextProjection(field.NewPath("expression"), p.Expression)
 			if len(errs) > 0 {
 				cancel()
-				return nil, fmt.Errorf("failed to compile CEL expression for projection %q: %w", p.Name, errs.ToAggregate())
+				return nil, fmt.Errorf("%w: failed to compile CEL expression for projection %q: %v", store.ErrInvalidProjection, p.Name, errs.ToAggregate())
 			}
 			projections = append(projections, store.Projection{
 				Name:    p.Name,
