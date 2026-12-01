@@ -170,31 +170,41 @@ type stubEntry struct{ stopped bool }
 func (s *stubEntry) Get(string) (any, error) { return nil, nil }
 func (s *stubEntry) Stop()                   { s.stopped = true }
 
-// A cached entry updated to a projection without an expression must be evicted, not keep serving stale data.
+// A cached entry updated to a missing or uncompilable projection expression must be evicted, not keep serving stale data.
 func TestReconcile_InvalidProjectionEvictsCachedEntry(t *testing.T) {
-	gce := &kyvernov2beta1.GlobalContextEntry{
-		ObjectMeta: metav1.ObjectMeta{Name: "cached"},
-		Spec: kyvernov2beta1.GlobalContextEntrySpec{
-			APICall:     &kyvernov2beta1.ExternalAPICall{RefreshInterval: &metav1.Duration{Duration: time.Minute}},
-			Projections: []kyvernov2beta1.GlobalContextEntryProjection{{Name: "count"}},
-		},
-	}
-	old := &stubEntry{}
-	st := gctxstore.New(0)
-	assert.NoError(t, st.Set("cached", old))
+	for _, tc := range []struct {
+		name       string
+		expression string
+	}{
+		{name: "missing expression", expression: ""},
+		{name: "uncompilable expression", expression: "object["},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gce := &kyvernov2beta1.GlobalContextEntry{
+				ObjectMeta: metav1.ObjectMeta{Name: "cached"},
+				Spec: kyvernov2beta1.GlobalContextEntrySpec{
+					APICall:     &kyvernov2beta1.ExternalAPICall{RefreshInterval: &metav1.Duration{Duration: time.Minute}},
+					Projections: []kyvernov2beta1.GlobalContextEntryProjection{{Name: "count", Expression: tc.expression}},
+				},
+			}
+			old := &stubEntry{}
+			st := gctxstore.New(0)
+			assert.NoError(t, st.Set("cached", old))
 
-	dc, err := dclient.NewFakeClient(runtime.NewScheme(), map[schema.GroupVersionResource]string{})
-	assert.NoError(t, err)
-	c := &controller{
-		gceLister: &fakeGCELister{entries: []*kyvernov2beta1.GlobalContextEntry{gce}},
-		store:     st,
-		dclient:   dc,
-		eventGen:  event.NewFake(),
-	}
-	err = c.reconcile(context.Background(), logr.Discard(), "cached", "", "cached")
+			dc, err := dclient.NewFakeClient(runtime.NewScheme(), map[schema.GroupVersionResource]string{})
+			assert.NoError(t, err)
+			c := &controller{
+				gceLister: &fakeGCELister{entries: []*kyvernov2beta1.GlobalContextEntry{gce}},
+				store:     st,
+				dclient:   dc,
+				eventGen:  event.NewFake(),
+			}
+			err = c.reconcile(context.Background(), logr.Discard(), "cached", "", "cached")
 
-	assert.ErrorIs(t, err, gctxstore.ErrInvalidProjection)
-	_, ok := st.Get("cached")
-	assert.False(t, ok, "stale entry must be removed")
-	assert.True(t, old.stopped)
+			assert.ErrorIs(t, err, gctxstore.ErrInvalidProjection)
+			_, ok := st.Get("cached")
+			assert.False(t, ok, "stale entry must be removed")
+			assert.True(t, old.stopped)
+		})
+	}
 }
