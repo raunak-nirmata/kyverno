@@ -6,8 +6,8 @@ globalContextEntries:
     - name: existing-deployment-2
   name: gctxentry-deployments
   projections:
-  - name: items
-    expression: object.deployments
+  - expression: object.deployments
+    name: items
 kind: Test
 metadata:
   name: mock-global-context
