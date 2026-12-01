@@ -72,7 +72,6 @@ RULES = [
     # ---- SHARED overrides: legacy-looking paths that CEL/reports depend on --
     ("SHARED", [
         "pkg/engine/api/**",
-        "pkg/engine/jmespath/**",
         "pkg/engine/mutate/patch/**",
         "pkg/engine/context/loaders/**",
         "pkg/engine/factories/**",

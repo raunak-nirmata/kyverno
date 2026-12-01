@@ -36,7 +36,6 @@ Available Commands:
   create      Provides a command-line interface to help with the creation of various Kyverno resources.
   docs        Generates documentation.
   help        Help about any command
-  jp          Provides a command-line interface to JMESPath, enhanced with Kyverno specific custom functions.
   test        Run tests from directory.
   version     Shows current version of kyverno.
 

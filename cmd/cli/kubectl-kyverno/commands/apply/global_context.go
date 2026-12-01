@@ -18,7 +18,7 @@ import (
 
 // staticEntry implements store.Entry for CLI offline use.
 // It holds a pre-fetched snapshot of Kubernetes resources and
-// optionally pre-computed JMESPath projections.
+// optionally pre-computed CEL projections.
 type staticEntry struct {
 	objects     []interface{}
 	projections map[string]interface{}
