@@ -15,9 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 )
 
-// observedCall captures one ObserveProjectionLanguage/ObserveJMESPathFunctionUsage invocation.
+// observedCall captures one ObserveProjectionLanguage invocation.
 type observedCall struct {
-	kind  string // "language" or "function"
 	value string
 	count int
 }
@@ -31,13 +30,7 @@ type fakeGlobalContextMetrics struct {
 func (f *fakeGlobalContextMetrics) ObserveProjectionLanguage(_ context.Context, _ metric.Observer, language string, count int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, observedCall{kind: "language", value: language, count: count})
-}
-
-func (f *fakeGlobalContextMetrics) ObserveJMESPathFunctionUsage(_ context.Context, _ metric.Observer, function string, count int) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, observedCall{kind: "function", value: function, count: count})
+	f.calls = append(f.calls, observedCall{value: language, count: count})
 }
 
 func (f *fakeGlobalContextMetrics) RegisterCallback(metric.Callback) (metric.Registration, error) {
@@ -92,12 +85,10 @@ func (f *fakeGCELister) Get(name string) (*kyvernov2beta1.GlobalContextEntry, er
 
 var _ kyvernov2beta1listers.GlobalContextEntryLister = &fakeGCELister{}
 
-func callsOfKind(calls []observedCall, kind string) map[string]int {
+func languageCounts(calls []observedCall) map[string]int {
 	out := map[string]int{}
 	for _, c := range calls {
-		if c.kind == kind {
-			out[c.value] = c.count
-		}
+		out[c.value] = c.count
 	}
 	return out
 }
@@ -111,9 +102,8 @@ func TestReportProjectionMetrics(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "a"},
 		Spec: kyvernov2beta1.GlobalContextEntrySpec{
 			Projections: []kyvernov2beta1.GlobalContextEntryProjection{
-				{Name: "a", JMESPath: "add(replicas, 1)"},
-				{Name: "b", Expression: "object.replicas + 1"},
-				{Name: "c", JMESPath: "deployments[*].name"},
+				{Name: "a", Expression: "object.replicas + 1"},
+				{Name: "b", Expression: "object.items.size()"},
 			},
 		},
 	}
@@ -121,7 +111,7 @@ func TestReportProjectionMetrics(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "b"},
 		Spec: kyvernov2beta1.GlobalContextEntrySpec{
 			Projections: []kyvernov2beta1.GlobalContextEntryProjection{
-				{Name: "d", JMESPath: "add(replicas, 2)"},
+				{Name: "d", Expression: "object.size()"},
 			},
 		},
 	}
@@ -133,13 +123,9 @@ func TestReportProjectionMetrics(t *testing.T) {
 	fakeGctx.mu.Lock()
 	defer fakeGctx.mu.Unlock()
 
-	languages := callsOfKind(fakeGctx.calls, "language")
-	assert.Equal(t, 3, languages["jmespath"]) // a, c, d
-	assert.Equal(t, 1, languages["cel"])      // b
-
-	functions := callsOfKind(fakeGctx.calls, "function")
-	assert.Equal(t, 2, functions["add"]) // a and d call add(); c and b never do
-	assert.Equal(t, 1, len(functions))
+	languages := languageCounts(fakeGctx.calls)
+	assert.Equal(t, 3, languages["cel"])
+	assert.Equal(t, 1, len(languages))
 }
 
 func TestReportProjectionMetrics_NoEntries(t *testing.T) {
@@ -154,10 +140,8 @@ func TestReportProjectionMetrics_NoEntries(t *testing.T) {
 	fakeGctx.mu.Lock()
 	defer fakeGctx.mu.Unlock()
 
-	languages := callsOfKind(fakeGctx.calls, "language")
-	assert.Equal(t, 0, languages["jmespath"])
+	languages := languageCounts(fakeGctx.calls)
 	assert.Equal(t, 0, languages["cel"])
-	assert.Equal(t, 0, len(callsOfKind(fakeGctx.calls, "function")))
 }
 
 func TestReportProjectionMetrics_NilManager(t *testing.T) {
@@ -165,7 +149,7 @@ func TestReportProjectionMetrics_NilManager(t *testing.T) {
 
 	c := &controller{gceLister: &fakeGCELister{entries: []*kyvernov2beta1.GlobalContextEntry{
 		{Spec: kyvernov2beta1.GlobalContextEntrySpec{
-			Projections: []kyvernov2beta1.GlobalContextEntryProjection{{Name: "a", JMESPath: "deployments"}},
+			Projections: []kyvernov2beta1.GlobalContextEntryProjection{{Name: "a", Expression: "object"}},
 		}},
 	}}}
 	assert.NotPanics(t, func() {

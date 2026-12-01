@@ -12,7 +12,6 @@ import (
 	kyvernoclient "github.com/kyverno/kyverno/pkg/clients/kyverno"
 	metadataclient "github.com/kyverno/kyverno/pkg/clients/metadata"
 	kyvernocfg "github.com/kyverno/kyverno/pkg/config"
-	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	imageverifycache "github.com/kyverno/kyverno/pkg/image/verification/cache"
 	"github.com/kyverno/kyverno/pkg/image/verifiers"
 	"github.com/kyverno/kyverno/pkg/metrics"
@@ -40,7 +39,6 @@ type SetupResult struct {
 	Configuration          kyvernocfg.Configuration
 	MetricsConfiguration   kyvernocfg.MetricsConfiguration
 	MetricsManager         metrics.MetricsConfigManager
-	Jp                     jmespath.Interface
 	KubeClient             kubeclient.UpstreamInterface
 	OpenreportsClient      openreportsclient.OpenreportsV1alpha1Interface
 	LeaderElectionClient   kubeclient.UpstreamInterface
@@ -147,7 +145,6 @@ func Setup(config Configuration, name string, skipResourceFilters bool) (context
 			Configuration:          configuration,
 			MetricsConfiguration:   metricsConfiguration,
 			MetricsManager:         metricsManager,
-			Jp:                     jmespath.New(configuration),
 			KubeClient:             client,
 			LeaderElectionClient:   leaderElectionClient,
 			ImageVerifyCacheClient: imageVerifyCache,

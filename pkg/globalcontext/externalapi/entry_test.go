@@ -16,8 +16,6 @@ import (
 	kyvernov2beta1 "github.com/kyverno/kyverno/api/kyverno/v2beta1"
 	"github.com/kyverno/kyverno/pkg/cel/compiler"
 	"github.com/kyverno/kyverno/pkg/cel/requestbudget"
-	"github.com/kyverno/kyverno/pkg/config"
-	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	"github.com/kyverno/kyverno/pkg/event"
 	"github.com/kyverno/kyverno/pkg/globalcontext/store"
 	"github.com/stretchr/testify/assert"
@@ -25,13 +23,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// mockJMESPathQuery implements jmespath.Query for testing
-type mockJMESPathQuery struct {
+// mockProjectionQuery is a Search-style projection test double
+type mockProjectionQuery struct {
 	result any
 	err    error
 }
 
-func (m *mockJMESPathQuery) Search(data any) (any, error) {
+func (m *mockProjectionQuery) Search(data any) (any, error) {
 	return m.result, m.err
 }
 
@@ -189,7 +187,6 @@ func TestEntry_Stop_NoDeadlockWithInflightCall(t *testing.T) {
 		0,
 		time.Second,
 		false,
-		nil,
 	)
 	assert.NoError(t, err)
 
@@ -284,7 +281,7 @@ func TestEntry_SetData_WithNonByteData(t *testing.T) {
 }
 
 func TestEntry_SetData_WithProjections(t *testing.T) {
-	mockQuery := &mockJMESPathQuery{
+	mockQuery := &mockProjectionQuery{
 		result: "projected-result",
 		err:    nil,
 	}
@@ -294,8 +291,8 @@ func TestEntry_SetData_WithProjections(t *testing.T) {
 		err:     nil,
 		projections: []store.Projection{
 			{
-				Name: "projection1",
-				JP:   mockQuery,
+				Name:    "projection1",
+				Program: queryProgram{query: mockQuery},
 			},
 		},
 	}
@@ -309,11 +306,11 @@ func TestEntry_SetData_WithProjections(t *testing.T) {
 }
 
 func TestEntry_SetData_WithMultipleProjections(t *testing.T) {
-	mockQuery1 := &mockJMESPathQuery{
+	mockQuery1 := &mockProjectionQuery{
 		result: "result1",
 		err:    nil,
 	}
-	mockQuery2 := &mockJMESPathQuery{
+	mockQuery2 := &mockProjectionQuery{
 		result: "result2",
 		err:    nil,
 	}
@@ -322,8 +319,8 @@ func TestEntry_SetData_WithMultipleProjections(t *testing.T) {
 		dataMap: make(map[string]any),
 		err:     nil,
 		projections: []store.Projection{
-			{Name: "proj1", JP: mockQuery1},
-			{Name: "proj2", JP: mockQuery2},
+			{Name: "proj1", Program: queryProgram{query: mockQuery1}},
+			{Name: "proj2", Program: queryProgram{query: mockQuery2}},
 		},
 	}
 
@@ -337,8 +334,8 @@ func TestEntry_SetData_WithMultipleProjections(t *testing.T) {
 }
 
 func TestEntry_SetData_WithProjectionError(t *testing.T) {
-	projectionErr := fmt.Errorf("jmespath query failed")
-	mockQuery := &mockJMESPathQuery{
+	projectionErr := fmt.Errorf("projection query failed")
+	mockQuery := &mockProjectionQuery{
 		result: nil,
 		err:    projectionErr,
 	}
@@ -348,8 +345,8 @@ func TestEntry_SetData_WithProjectionError(t *testing.T) {
 		err:     nil,
 		projections: []store.Projection{
 			{
-				Name: "projection1",
-				JP:   mockQuery,
+				Name:    "projection1",
+				Program: queryProgram{query: mockQuery},
 			},
 		},
 	}
@@ -357,13 +354,12 @@ func TestEntry_SetData_WithProjectionError(t *testing.T) {
 	jsonData := []byte(`{"key": "value"}`)
 	e.setData(context.Background(), jsonData, nil)
 
-	assert.Equal(t, projectionErr, e.err, "projection error should be set")
+	assert.ErrorIs(t, e.err, projectionErr, "projection error should be set")
 }
 
 // TestEntry_SetData_WithCELExpressionProjection pins the apiCall shape: object is the
 // parsed API response ({"items": [...]} for a list endpoint), so object.items.size() is
-// the CEL equivalent of the entry's zero-projection read, and it yields an int64 (not
-// JMESPath's float64, which the sibling test below pins for the same input).
+// the CEL equivalent of the entry's zero-projection read, and it yields an int64.
 func TestEntry_SetData_WithCELExpressionProjection(t *testing.T) {
 	prog, errs := compiler.CompileGlobalContextProjection(nil, "object.items.size()")
 	require.Empty(t, errs)
@@ -381,35 +377,6 @@ func TestEntry_SetData_WithCELExpressionProjection(t *testing.T) {
 	assert.Nil(t, e.err)
 	assert.Equal(t, int64(3), e.dataMap["count"])
 	assert.IsType(t, int64(0), e.dataMap["count"])
-}
-
-// TestEntry_SetData_WithCELAndJMESPathSideBySide evaluates a CEL and a JMESPath
-// projection over the identical apiCall response, pinning the design's deliberate
-// decision not to normalize CEL numerics to float64.
-func TestEntry_SetData_WithCELAndJMESPathSideBySide(t *testing.T) {
-	prog, errs := compiler.CompileGlobalContextProjection(nil, "object.items.size()")
-	require.Empty(t, errs)
-
-	jp := jmespath.New(config.NewDefaultConfiguration(false))
-	jpQuery, err := jp.Query("items | length(@)")
-	require.NoError(t, err)
-
-	e := &entry{
-		dataMap: make(map[string]any),
-		projections: []store.Projection{
-			{Name: "celCount", Program: prog},
-			{Name: "jmesCount", JP: jpQuery},
-		},
-	}
-
-	jsonData := []byte(`{"items": [1, 2, 3]}`)
-	e.setData(context.Background(), jsonData, nil)
-
-	assert.Nil(t, e.err)
-	assert.Equal(t, int64(3), e.dataMap["celCount"])
-	assert.IsType(t, int64(0), e.dataMap["celCount"], "CEL object.items.size() yields int64")
-	assert.Equal(t, float64(3), e.dataMap["jmesCount"])
-	assert.IsType(t, float64(0), e.dataMap["jmesCount"], "JMESPath items | length(@) yields float64")
 }
 
 // TestEntry_SetData_WithCELExpressionError exercises a CEL projection that fails to
@@ -443,7 +410,7 @@ func TestEntry_SetData_WithCELExpressionError(t *testing.T) {
 // projection error, so e.err is set for the whole cycle and dataMap is left untouched --
 // not just the refused projection. The next cycle gets a fresh budget and recovers fully.
 func TestEntry_SetData_RequestBudgetExhaustion(t *testing.T) {
-	cheapQuery := &mockJMESPathQuery{result: "cheap-ok"}
+	cheapQuery := &mockProjectionQuery{result: "cheap-ok"}
 
 	// Same shape as pkg/cel/compiler's nearLimitVariableExpr: concatenating a dyn string
 	// with itself costs ~880,000 at blobSize=2,200,000, just under the 1,000,000
@@ -466,7 +433,7 @@ func TestEntry_SetData_RequestBudgetExhaustion(t *testing.T) {
 				"stale": "prior-cycle-value",
 			},
 			projections: []store.Projection{
-				{Name: "cheap", JP: cheapQuery},
+				{Name: "cheap", Program: queryProgram{query: cheapQuery}},
 				{Name: "costly1", Program: costlyProg},
 				{Name: "costly2", Program: costlyProg},
 				{Name: "costly3", Program: costlyProg},
@@ -529,7 +496,6 @@ func TestEntry_New_BadCELExpressionFails(t *testing.T) {
 		0,
 		0,
 		false,
-		jmespath.New(config.NewDefaultConfiguration(false)),
 	)
 
 	require.Error(t, err)
@@ -698,10 +664,10 @@ func TestEntry_SetData_MultipleScenarios(t *testing.T) {
 			projections: []store.Projection{
 				{
 					Name: "test",
-					JP: &mockJMESPathQuery{
+					Program: queryProgram{query: &mockProjectionQuery{
 						result: nil,
 						err:    fmt.Errorf("projection failed"),
-					},
+					}},
 				},
 			},
 			wantErr:     true,
@@ -800,16 +766,16 @@ func TestEntry_SetData_AtomicProjectionUpdates(t *testing.T) {
 		projections: []store.Projection{
 			{
 				Name: "successfulProj",
-				JP: &mockJMESPathQuery{
+				Program: queryProgram{query: &mockProjectionQuery{
 					result: "new_val",
 					err:    nil,
-				},
+				}},
 			},
 			{
 				Name: "failingProj",
-				JP: &mockJMESPathQuery{
+				Program: queryProgram{query: &mockProjectionQuery{
 					err: fmt.Errorf("projection evaluation error"),
-				},
+				}},
 			},
 		},
 	}
@@ -819,4 +785,26 @@ func TestEntry_SetData_AtomicProjectionUpdates(t *testing.T) {
 	assert.Error(t, e.err)
 	assert.Contains(t, e.err.Error(), "projection evaluation error")
 	assert.Equal(t, expectedSnapshot, e.dataMap)
+}
+
+// TestEntry_New_EmptyExpressionEmitsEvent pins the pruned-jmesPath guard: a projection with
+// no expression fails New and emits one PolicyError event on the entry.
+func TestEntry_New_EmptyExpressionEmitsEvent(t *testing.T) {
+	gce := &kyvernov2beta1.GlobalContextEntry{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-gce"},
+		Spec: kyvernov2beta1.GlobalContextEntrySpec{
+			Projections: []kyvernov2beta1.GlobalContextEntryProjection{{Name: "count"}},
+			APICall:     &kyvernov2beta1.ExternalAPICall{},
+		},
+	}
+	recorder := &eventCollector{events: make(chan event.Info, 2)}
+
+	_, err := New(context.Background(), gce, recorder, nil, nil, logr.Discard(), nil, kyverno.APICall{}, 0, 0, 0, false)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "has no expression")
+	require.Len(t, recorder.events, 1)
+	info := <-recorder.events
+	assert.Equal(t, event.PolicyError, info.Reason)
+	assert.Equal(t, "test-gce", info.Regarding.Name)
 }

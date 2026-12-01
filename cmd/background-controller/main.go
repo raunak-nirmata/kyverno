@@ -29,7 +29,6 @@ import (
 	globalcontextcontroller "github.com/kyverno/kyverno/pkg/controllers/globalcontext"
 	updaterequestmetricscontroller "github.com/kyverno/kyverno/pkg/controllers/metrics/updaterequest"
 	"github.com/kyverno/kyverno/pkg/engine/apicall"
-	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	"github.com/kyverno/kyverno/pkg/event"
 	"github.com/kyverno/kyverno/pkg/globalcontext/store"
 	"github.com/kyverno/kyverno/pkg/leaderelection"
@@ -64,7 +63,6 @@ func createrLeaderControllers(
 	configuration config.Configuration,
 	metricsConfig metrics.MetricsConfigManager,
 	eventGenerator event.Interface,
-	jp jmespath.Interface,
 	backgroundScanInterval time.Duration,
 	urGenerator generator.UpdateRequestGenerator,
 	context libs.Context,
@@ -218,7 +216,6 @@ func main() {
 				maxAPICallResponseLength,
 				apiCallTimeout,
 				false,
-				setup.Jp,
 			),
 			globalcontextcontroller.Workers,
 		)
@@ -373,7 +370,6 @@ func main() {
 					setup.Configuration,
 					setup.MetricsManager,
 					eventGenerator,
-					setup.Jp,
 					bgscanInterval,
 					urGenerator,
 					contextProvider,

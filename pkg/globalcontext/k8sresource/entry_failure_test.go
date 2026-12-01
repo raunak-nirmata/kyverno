@@ -33,7 +33,7 @@ func newMustReturn(t *testing.T, ctx context.Context, host string) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		_, err := New(ctx, gce, &mockEventGen{}, dyn, logging.GlobalLogger(), gvr, "", nil)
+		_, err := New(ctx, gce, &mockEventGen{}, dyn, logging.GlobalLogger(), gvr, "")
 		done <- result{err}
 	}()
 

@@ -10,8 +10,6 @@ import (
 	"github.com/go-logr/logr"
 	kyvernov2beta1 "github.com/kyverno/kyverno/api/kyverno/v2beta1"
 	"github.com/kyverno/kyverno/pkg/cel/compiler"
-	"github.com/kyverno/kyverno/pkg/config"
-	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	"github.com/kyverno/kyverno/pkg/event"
 	"github.com/kyverno/kyverno/pkg/globalcontext/store"
 	"github.com/stretchr/testify/assert"
@@ -53,13 +51,13 @@ func (m *mockEventGen) Add(infoList ...event.Info) {
 	m.events = append(m.events, infoList...)
 }
 
-// mockJMESPathQuery implements jmespath.Query for testing
-type mockJMESPathQuery struct {
+// mockProjectionQuery is a Search-style projection test double
+type mockProjectionQuery struct {
 	result interface{}
 	err    error
 }
 
-func (m *mockJMESPathQuery) Search(data interface{}) (interface{}, error) {
+func (m *mockProjectionQuery) Search(data interface{}) (interface{}, error) {
 	return m.result, m.err
 }
 
@@ -343,7 +341,7 @@ func TestEntry_RecomputeProjections_Success(t *testing.T) {
 		objects: []runtime.Object{obj},
 	}
 
-	mockQuery := &mockJMESPathQuery{
+	mockQuery := &mockProjectionQuery{
 		result: "projected-result",
 	}
 
@@ -360,7 +358,7 @@ func TestEntry_RecomputeProjections_Success(t *testing.T) {
 		eventGen: eventGen,
 		gce:      gce,
 		projections: []store.Projection{
-			{Name: "test-proj", JP: mockQuery},
+			{Name: "test-proj", Program: queryProgram{query: mockQuery}},
 		},
 		projected:   make(map[string]interface{}),
 		projectedMu: sync.RWMutex{},
@@ -408,7 +406,7 @@ func TestEntry_RecomputeProjections_ProjectionError(t *testing.T) {
 		objects: []runtime.Object{obj},
 	}
 
-	mockQuery := &mockJMESPathQuery{
+	mockQuery := &mockProjectionQuery{
 		err: assert.AnError,
 	}
 
@@ -425,7 +423,7 @@ func TestEntry_RecomputeProjections_ProjectionError(t *testing.T) {
 		eventGen: eventGen,
 		gce:      gce,
 		projections: []store.Projection{
-			{Name: "failing-proj", JP: mockQuery},
+			{Name: "failing-proj", Program: queryProgram{query: mockQuery}},
 		},
 		projected:   make(map[string]interface{}),
 		projectedMu: sync.RWMutex{},
@@ -445,8 +443,8 @@ func TestEntry_RecomputeProjections_MultipleProjections(t *testing.T) {
 		objects: []runtime.Object{obj},
 	}
 
-	mockQuery1 := &mockJMESPathQuery{result: "result1"}
-	mockQuery2 := &mockJMESPathQuery{result: "result2"}
+	mockQuery1 := &mockProjectionQuery{result: "result1"}
+	mockQuery2 := &mockProjectionQuery{result: "result2"}
 
 	eventGen := &mockEventGen{}
 
@@ -461,8 +459,8 @@ func TestEntry_RecomputeProjections_MultipleProjections(t *testing.T) {
 		eventGen: eventGen,
 		gce:      gce,
 		projections: []store.Projection{
-			{Name: "proj1", JP: mockQuery1},
-			{Name: "proj2", JP: mockQuery2},
+			{Name: "proj1", Program: queryProgram{query: mockQuery1}},
+			{Name: "proj2", Program: queryProgram{query: mockQuery2}},
 		},
 		projected:   make(map[string]interface{}),
 		projectedMu: sync.RWMutex{},
@@ -505,7 +503,7 @@ func TestEntry_ConcurrentAccess(t *testing.T) {
 // TestEntry_RecomputeProjections_CELExpression exercises an expression-only projection:
 // for a KubernetesResource entry, `object` is the list of matching objects directly (not
 // wrapped in {"items": [...]}), so `object.size()` is the CEL equivalent of the entry's
-// zero-projection read, and it yields an int64 (not JMESPath's float64).
+// zero-projection read, and it yields an int64.
 func TestEntry_RecomputeProjections_CELExpression(t *testing.T) {
 	obj := &unstructured.Unstructured{
 		Object: map[string]interface{}{
@@ -544,10 +542,10 @@ func TestEntry_RecomputeProjections_CELExpression(t *testing.T) {
 	assert.Empty(t, eventGen.events, "no error events should be generated")
 }
 
-// TestEntry_RecomputeProjections_CELExpressionError mirrors the apiCall-only "items |
-// length(@)" trap: object is the list of objects directly, so object.items.size() has no
-// "items" field and the projection eval fails, keeping the prior cached value, same as a
-// failing JMESPath projection does today.
+// TestEntry_RecomputeProjections_CELExpressionError mirrors the apiCall-only
+// "object.items.size()" trap: object is the list of objects directly, so object.items.size() has no
+// "items" field and the projection eval fails, keeping the prior cached value, same as any
+// failing projection.
 func TestEntry_RecomputeProjections_CELExpressionError(t *testing.T) {
 	obj := &unstructured.Unstructured{
 		Object: map[string]interface{}{"name": "test"},
@@ -587,7 +585,7 @@ func TestEntry_RecomputeProjections_CELExpressionError(t *testing.T) {
 
 // TestEntry_RecomputeProjections_RequestBudgetExhaustion verifies, rather than assumes, the
 // exhaustion behavior of the per-refresh-cycle requestbudget.EnsureBackground call wired
-// into recomputeProjections: a cheap JMESPath projection (never touches the CEL budget at
+// into recomputeProjections: a cheap stubbed projection (never touches the CEL budget at
 // all) and three near-per-program-limit CEL projections (each ~880,000 cost units, the
 // same dual-charge shape as pkg/cel/compiler's nearLimitVariableExpr) consume
 // EnsureBackground's 3,000,000 ceiling by the fourth. Unlike externalapi's setData,
@@ -615,7 +613,7 @@ func TestEntry_RecomputeProjections_RequestBudgetExhaustion(t *testing.T) {
 		Object: map[string]interface{}{"blob": blob},
 	}
 
-	mockQuery := &mockJMESPathQuery{result: "cheap-ok"}
+	mockQuery := &mockProjectionQuery{result: "cheap-ok"}
 
 	eventGen := &mockEventGen{}
 	gce := &kyvernov2beta1.GlobalContextEntry{
@@ -627,7 +625,7 @@ func TestEntry_RecomputeProjections_RequestBudgetExhaustion(t *testing.T) {
 		eventGen: eventGen,
 		gce:      gce,
 		projections: []store.Projection{
-			{Name: "cheap", JP: mockQuery},
+			{Name: "cheap", Program: queryProgram{query: mockQuery}},
 			{Name: "costly1", Program: costlyProg},
 			{Name: "costly2", Program: costlyProg},
 			{Name: "costly3", Program: costlyProg},
@@ -644,7 +642,7 @@ func TestEntry_RecomputeProjections_RequestBudgetExhaustion(t *testing.T) {
 	e.recomputeProjections(context.Background())
 
 	require.Len(t, eventGen.events, 2, "costly4 (budget exhausted) and trivial (refused before running) should each generate one error event")
-	assert.Equal(t, "cheap-ok", e.projected["cheap"], "a JMESPath projection never touches the CEL budget")
+	assert.Equal(t, "cheap-ok", e.projected["cheap"], "a stubbed projection never touches the CEL budget")
 	assert.Equal(t, blob+blob, e.projected["costly1"])
 	assert.Equal(t, blob+blob, e.projected["costly2"])
 	assert.Equal(t, blob+blob, e.projected["costly3"])
@@ -694,7 +692,6 @@ func TestEntry_New_BadCELExpressionFails(t *testing.T) {
 		logr.Discard(),
 		gvr,
 		"",
-		jmespath.New(config.NewDefaultConfiguration(false)),
 	)
 
 	require.Error(t, err)
@@ -725,4 +722,26 @@ func TestEntry_Stop_Idempotent(t *testing.T) {
 	e.Stop()
 
 	assert.Equal(t, int32(1), atomic.LoadInt32(&count))
+}
+
+// TestEntry_New_EmptyExpressionEmitsEvent pins the pruned-jmesPath guard: a projection with
+// no expression fails New and emits one PolicyError event on the entry.
+func TestEntry_New_EmptyExpressionEmitsEvent(t *testing.T) {
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "configmaps"}
+	dClient := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	gce := &kyvernov2beta1.GlobalContextEntry{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-gce"},
+		Spec: kyvernov2beta1.GlobalContextEntrySpec{
+			Projections: []kyvernov2beta1.GlobalContextEntryProjection{{Name: "count"}},
+		},
+	}
+	eventGen := &mockEventGen{}
+
+	_, err := New(context.Background(), gce, eventGen, dClient, logr.Discard(), gvr, "")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "has no expression")
+	require.Len(t, eventGen.events, 1)
+	assert.Equal(t, event.PolicyError, eventGen.events[0].Reason)
+	assert.Equal(t, "test-gce", eventGen.events[0].Regarding.Name)
 }

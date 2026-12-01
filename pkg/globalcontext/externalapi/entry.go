@@ -15,7 +15,6 @@ import (
 	"github.com/kyverno/kyverno/pkg/client/clientset/versioned"
 	kyvernov2beta1listers "github.com/kyverno/kyverno/pkg/client/listers/kyverno/v2beta1"
 	"github.com/kyverno/kyverno/pkg/engine/apicall"
-	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	"github.com/kyverno/kyverno/pkg/event"
 	entryevent "github.com/kyverno/kyverno/pkg/globalcontext/event"
 	"github.com/kyverno/kyverno/pkg/globalcontext/store"
@@ -52,33 +51,32 @@ func New(
 	maxResponseLength int64,
 	apiCallTimeout time.Duration,
 	shouldUpdateStatus bool,
-	jp jmespath.Interface,
 ) (store.Entry, error) {
 	var group wait.Group
 	ctx, cancel := context.WithCancel(ctx)
 
 	projections := make([]store.Projection, 0)
 	for _, p := range gce.Spec.Projections {
-		if p.Expression != "" {
-			prog, errs := compiler.CompileGlobalContextProjection(field.NewPath("expression"), p.Expression)
-			if len(errs) > 0 {
-				cancel()
-				return nil, fmt.Errorf("failed to compile CEL expression for projection %q: %w", p.Name, errs.ToAggregate())
-			}
-			projections = append(projections, store.Projection{
-				Name:    p.Name,
-				Program: prog,
-			})
-			continue
-		}
-		jpQuery, err := jp.Query(p.JMESPath)
-		if err != nil {
+		if p.Expression == "" {
+			err := fmt.Errorf("projection %q has no expression: a jmesPath projection from before 1.21 is pruned by the API server, re-apply the entry with expression", p.Name)
+			eventGen.Add(entryevent.NewErrorEvent(corev1.ObjectReference{
+				APIVersion: gce.APIVersion,
+				Kind:       gce.Kind,
+				Name:       gce.Name,
+				Namespace:  gce.Namespace,
+				UID:        gce.UID,
+			}, err))
 			cancel()
-			return nil, fmt.Errorf("failed to parse jmespath query: %s", err)
+			return nil, err
+		}
+		prog, errs := compiler.CompileGlobalContextProjection(field.NewPath("expression"), p.Expression)
+		if len(errs) > 0 {
+			cancel()
+			return nil, fmt.Errorf("failed to compile CEL expression for projection %q: %w", p.Name, errs.ToAggregate())
 		}
 		projections = append(projections, store.Projection{
-			Name: p.Name,
-			JP:   jpQuery,
+			Name:    p.Name,
+			Program: prog,
 		})
 	}
 
@@ -214,10 +212,7 @@ func (e *entry) setData(ctx context.Context, data any, err error) {
 		for _, projection := range e.projections {
 			result, err := projection.Evaluate(budgetCtx, jsonData)
 			if err != nil {
-				if projection.Program != nil {
-					err = fmt.Errorf("failed to apply projection %q: %w (object is the parsed API response)", projection.Name, err)
-				}
-				e.err = err
+				e.err = fmt.Errorf("failed to apply projection %q: %w (object is the parsed API response)", projection.Name, err)
 				return
 			}
 			newDataMap[projection.Name] = result

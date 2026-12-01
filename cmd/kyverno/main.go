@@ -513,7 +513,6 @@ func main() {
 				maxAPICallResponseLength,
 				apiCallTimeout,
 				true,
-				setup.Jp,
 			),
 			globalcontextcontroller.Workers,
 		)

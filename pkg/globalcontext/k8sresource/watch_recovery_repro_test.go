@@ -10,8 +10,6 @@ import (
 
 	"github.com/go-logr/logr"
 	kyvernov2beta1 "github.com/kyverno/kyverno/api/kyverno/v2beta1"
-	"github.com/kyverno/kyverno/pkg/config"
-	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	"github.com/kyverno/kyverno/pkg/event"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -107,7 +105,7 @@ func TestEntry_PostSyncRelistRecovery(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Name: "watch-recovery-repro"},
 				Spec: kyvernov2beta1.GlobalContextEntrySpec{
 					KubernetesResource: &kyvernov2beta1.KubernetesResource{Version: "v1", Resource: "configmaps", Namespace: "default"},
-					Projections:        []kyvernov2beta1.GlobalContextEntryProjection{{Name: "values", JMESPath: "[].data.value"}},
+					Projections:        []kyvernov2beta1.GlobalContextEntryProjection{{Name: "values", Expression: "object.map(i, i.data.value)"}},
 				},
 			}
 			if !tc.projections {
@@ -115,7 +113,7 @@ func TestEntry_PostSyncRelistRecovery(t *testing.T) {
 			}
 			events := &recoveryEventSink{}
 			started := time.Now()
-			entry, err := New(ctx, gce, events, dyn, logr.Discard(), gvr, "default", jmespath.New(config.NewDefaultConfiguration(false)))
+			entry, err := New(ctx, gce, events, dyn, logr.Discard(), gvr, "default")
 			if tc.failInitial {
 				require.Error(t, err)
 				require.ErrorIs(t, err, context.Canceled)
@@ -281,7 +279,6 @@ func TestEntry_PostSyncRepeatedRelistFailuresAreThrottled(t *testing.T) {
 	events := &recoveryEventSink{}
 	e, err := newWithWatchErrorObserver(
 		ctx, gce, events, dyn, logr.Discard(), gvr, "default",
-		jmespath.New(config.NewDefaultConfiguration(false)),
 		func(err error) {
 			if strings.Contains(err.Error(), failureText) {
 				watchErrors.Add(1)

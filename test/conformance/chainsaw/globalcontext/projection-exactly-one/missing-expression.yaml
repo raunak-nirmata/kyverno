@@ -1,8 +1,8 @@
 ---
-apiVersion: kyverno.io/v2beta1
+apiVersion: kyverno.io/v2
 kind: GlobalContextEntry
 metadata:
-  name: projection-both-set
+  name: projection-missing-expression
 spec:
   apiCall:
     service:
@@ -14,5 +14,3 @@ spec:
     refreshInterval: 1h
   projections:
     - name: count
-      jmesPath: items | length(@)
-      expression: object.items.size()

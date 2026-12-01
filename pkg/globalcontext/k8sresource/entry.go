@@ -10,7 +10,6 @@ import (
 	kyvernov2beta1 "github.com/kyverno/kyverno/api/kyverno/v2beta1"
 	"github.com/kyverno/kyverno/pkg/cel/compiler"
 	"github.com/kyverno/kyverno/pkg/cel/requestbudget"
-	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	"github.com/kyverno/kyverno/pkg/event"
 	entryevent "github.com/kyverno/kyverno/pkg/globalcontext/event"
 	"github.com/kyverno/kyverno/pkg/globalcontext/store"
@@ -98,10 +97,9 @@ type entry struct {
 	gce         *kyvernov2beta1.GlobalContextEntry
 	eventGen    event.Interface
 	projections []store.Projection
-	jp          jmespath.Interface
 
 	// projected stores pre-computed projection results
-	// Only projections are cached since JMESPath computation is expensive
+	// Only projections are cached since CEL computation is expensive
 	// Raw data is read directly from the lister to avoid memory duplication
 	projectedMu sync.RWMutex
 	projected   map[string]interface{}
@@ -129,9 +127,8 @@ func New(
 	logger logr.Logger,
 	gvr schema.GroupVersionResource,
 	namespace string,
-	jp jmespath.Interface,
 ) (store.Entry, error) {
-	return newWithWatchErrorObserver(ctx, gce, eventGen, dClient, logger, gvr, namespace, jp, nil)
+	return newWithWatchErrorObserver(ctx, gce, eventGen, dClient, logger, gvr, namespace, nil)
 }
 
 // newWithWatchErrorObserver lets regression tests observe callbacks that are
@@ -144,10 +141,9 @@ func newWithWatchErrorObserver(
 	logger logr.Logger,
 	gvr schema.GroupVersionResource,
 	namespace string,
-	jp jmespath.Interface,
 	observeWatchError func(error),
 ) (store.Entry, error) {
-	return newWithChangesAndObserver(ctx, gce, eventGen, dClient, logger, gvr, namespace, jp, nil, observeWatchError)
+	return newWithChangesAndObserver(ctx, gce, eventGen, dClient, logger, gvr, namespace, nil, observeWatchError, nil)
 }
 
 // newWithChanges allows tests to inspect informer event delivery while the
@@ -160,10 +156,10 @@ func newWithChanges(
 	logger logr.Logger,
 	gvr schema.GroupVersionResource,
 	namespace string,
-	jp jmespath.Interface,
 	changes chan struct{},
+	projections []store.Projection,
 ) (store.Entry, error) {
-	return newWithChangesAndObserver(ctx, gce, eventGen, dClient, logger, gvr, namespace, jp, changes, nil)
+	return newWithChangesAndObserver(ctx, gce, eventGen, dClient, logger, gvr, namespace, changes, nil, projections)
 }
 
 func newWithChangesAndObserver(
@@ -174,9 +170,10 @@ func newWithChangesAndObserver(
 	logger logr.Logger,
 	gvr schema.GroupVersionResource,
 	namespace string,
-	jp jmespath.Interface,
 	changes chan struct{},
 	observeWatchError func(error),
+	// projectionsOverride replaces compiling gce.Spec.Projections; tests only, production passes nil.
+	projectionsOverride []store.Projection,
 ) (store.Entry, error) {
 	if len(gce.Spec.Projections) > 0 && changes == nil {
 		changes = make(chan struct{}, 1)
@@ -186,7 +183,7 @@ func newWithChangesAndObserver(
 	}
 
 	// Use DynamicInformer for all resources
-	// DynamicInformer returns *unstructured.Unstructured which can be used directly for JMESPath queries
+	// DynamicInformer returns *unstructured.Unstructured which can be used directly for CEL projections
 	informer := dynamicinformer.NewFilteredDynamicInformer(dClient, gvr, namespace, 0, nil, nil)
 	logger.V(4).Info("using DynamicInformer", "gvr", gvr)
 
@@ -243,29 +240,29 @@ func newWithChangesAndObserver(
 		return nil, err
 	}
 
-	var projections []store.Projection
-	if len(gce.Spec.Projections) > 0 {
+	projections := projectionsOverride
+	if projections == nil && len(gce.Spec.Projections) > 0 {
 		for _, p := range gce.Spec.Projections {
-			if p.Expression != "" {
-				prog, errs := compiler.CompileGlobalContextProjection(field.NewPath("expression"), p.Expression)
-				if len(errs) > 0 {
-					cancel()
-					return nil, fmt.Errorf("failed to compile CEL expression for projection %q: %w", p.Name, errs.ToAggregate())
-				}
-				projections = append(projections, store.Projection{
-					Name:    p.Name,
-					Program: prog,
-				})
-				continue
-			}
-			jpQuery, err := jp.Query(p.JMESPath)
-			if err != nil {
+			if p.Expression == "" {
+				err := fmt.Errorf("projection %q has no expression: a jmesPath projection from before 1.21 is pruned by the API server, re-apply the entry with expression", p.Name)
+				eventGen.Add(entryevent.NewErrorEvent(corev1.ObjectReference{
+					APIVersion: gce.APIVersion,
+					Kind:       gce.Kind,
+					Name:       gce.Name,
+					Namespace:  gce.Namespace,
+					UID:        gce.UID,
+				}, err))
 				cancel()
-				return nil, fmt.Errorf("failed to parse jmespath query for projection %q: %w", p.Name, err)
+				return nil, err
+			}
+			prog, errs := compiler.CompileGlobalContextProjection(field.NewPath("expression"), p.Expression)
+			if len(errs) > 0 {
+				cancel()
+				return nil, fmt.Errorf("failed to compile CEL expression for projection %q: %w", p.Name, errs.ToAggregate())
 			}
 			projections = append(projections, store.Projection{
-				Name: p.Name,
-				JP:   jpQuery,
+				Name:    p.Name,
+				Program: prog,
 			})
 		}
 	}
@@ -276,7 +273,6 @@ func newWithChangesAndObserver(
 		gce:         gce,
 		eventGen:    eventGen,
 		projections: projections,
-		jp:          jp,
 		projected:   make(map[string]interface{}),
 	}
 
@@ -412,11 +408,7 @@ func (e *entry) recomputeProjections(ctx context.Context) {
 	for _, proj := range e.projections {
 		result, err := proj.Evaluate(ctx, list)
 		if err != nil {
-			if proj.Program != nil {
-				err = fmt.Errorf("failed to apply projection %q: %w (for kubernetesResource entries, object is the list of matching objects, not {\"items\": [...]})", proj.Name, err)
-			} else {
-				err = fmt.Errorf("failed to apply projection %q: %w", proj.Name, err)
-			}
+			err = fmt.Errorf("failed to apply projection %q: %w (for kubernetesResource entries, object is the list of matching objects, not {\"items\": [...]})", proj.Name, err)
 			e.eventGen.Add(entryevent.NewErrorEvent(corev1.ObjectReference{
 				APIVersion: e.gce.APIVersion,
 				Kind:       e.gce.Kind,
@@ -429,7 +421,7 @@ func (e *entry) recomputeProjections(ctx context.Context) {
 		updated[proj.Name] = result
 	}
 
-	// Publish successful CEL and JMESPath results together, retaining
+	// Publish successful projection results together, retaining
 	// last-known-good values for projections that failed this cycle.
 	// In-place updates avoid allocating another copy of the cached map;
 	// Get reads are guarded by the same RWMutex.

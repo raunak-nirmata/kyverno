@@ -9,7 +9,6 @@ import (
 
 	"github.com/go-logr/logr"
 	kyvernov2beta1 "github.com/kyverno/kyverno/api/kyverno/v2beta1"
-	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	"github.com/kyverno/kyverno/pkg/globalcontext/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -139,8 +138,8 @@ func TestRecomputeProjectionsPreservesLastSuccessfulValue(t *testing.T) {
 		},
 		eventGen: &mockEventGen{},
 		projections: []store.Projection{
-			{Name: "good", JP: good},
-			{Name: "flaky", JP: flaky},
+			{Name: "good", Program: queryProgram{query: good}},
+			{Name: "flaky", Program: queryProgram{query: flaky}},
 		},
 		projected: map[string]interface{}{
 			"good":  "old",
@@ -168,7 +167,7 @@ func TestRecomputeProjectionsKeepsSnapshotOnListerError(t *testing.T) {
 		lister:      &mockLister{err: assert.AnError},
 		gce:         &kyvernov2beta1.GlobalContextEntry{},
 		eventGen:    &mockEventGen{},
-		projections: []store.Projection{{Name: "stable", JP: &controlledProjectionQuery{result: "changed"}}},
+		projections: []store.Projection{{Name: "stable", Program: queryProgram{query: &controlledProjectionQuery{result: "changed"}}}},
 		projected:   map[string]interface{}{"stable": "previous"},
 	}
 	e.recomputeProjections(context.Background())
@@ -208,18 +207,6 @@ func (q *startupProjectionQuery) release() {
 	q.unblock.Do(func() { close(q.continueInitial) })
 }
 
-type startupJMESPath struct {
-	query jmespath.Query
-}
-
-func (s startupJMESPath) Query(string) (jmespath.Query, error) {
-	return s.query, nil
-}
-
-func (s startupJMESPath) Search(_ string, data interface{}) (interface{}, error) {
-	return s.query.Search(data)
-}
-
 // Regression: an update delivered while New is computing its initial snapshot
 // must be observed by the worker after the bootstrap-to-worker handoff.
 func TestNewRetainsUpdatesDuringInitialProjection(t *testing.T) {
@@ -252,7 +239,7 @@ func TestNewRetainsUpdatesDuringInitialProjection(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "projection-bootstrap"},
 		Spec: kyvernov2beta1.GlobalContextEntrySpec{
 			Projections: []kyvernov2beta1.GlobalContextEntryProjection{
-				{Name: "version", JMESPath: "[].data.version"},
+				{Name: "version", Expression: "object.map(i, i.data.version)"},
 			},
 		},
 	}
@@ -263,7 +250,7 @@ func TestNewRetainsUpdatesDuringInitialProjection(t *testing.T) {
 	resultCh := make(chan entryResult, 1)
 	changes := make(chan struct{}, 1)
 	go func() {
-		got, err := newWithChanges(ctx, gce, &mockEventGen{}, client, logr.Discard(), gvr, "default", startupJMESPath{query: query}, changes)
+		got, err := newWithChanges(ctx, gce, &mockEventGen{}, client, logr.Discard(), gvr, "default", changes, []store.Projection{{Name: "version", Program: queryProgram{query: query}}})
 		resultCh <- entryResult{entry: got, err: err}
 	}()
 
@@ -332,12 +319,12 @@ func TestNewWithChangesNilChannelProcessesUpdates(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "projection-nil-channel"},
 		Spec: kyvernov2beta1.GlobalContextEntrySpec{
 			Projections: []kyvernov2beta1.GlobalContextEntryProjection{
-				{Name: "version", JMESPath: "[].data.version"},
+				{Name: "version", Expression: "object.map(i, i.data.version)"},
 			},
 		},
 	}
 
-	got, err := newWithChanges(ctx, gce, &mockEventGen{}, client, logr.Discard(), gvr, "default", startupJMESPath{query: query}, nil)
+	got, err := newWithChanges(ctx, gce, &mockEventGen{}, client, logr.Discard(), gvr, "default", nil, []store.Projection{{Name: "version", Program: queryProgram{query: query}}})
 	require.NoError(t, err)
 	defer got.Stop()
 	require.Equal(t, "before", <-query.initialVersion)

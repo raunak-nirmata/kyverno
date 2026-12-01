@@ -12,9 +12,7 @@ import (
 	kyvernov2beta1listers "github.com/kyverno/kyverno/pkg/client/listers/kyverno/v2beta1"
 	"github.com/kyverno/kyverno/pkg/clients/dclient"
 	"github.com/kyverno/kyverno/pkg/controllers"
-	"github.com/kyverno/kyverno/pkg/deprecations"
 	"github.com/kyverno/kyverno/pkg/engine/adapters"
-	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	"github.com/kyverno/kyverno/pkg/event"
 	"github.com/kyverno/kyverno/pkg/globalcontext/externalapi"
 	"github.com/kyverno/kyverno/pkg/globalcontext/k8sresource"
@@ -37,6 +35,8 @@ const (
 	ControllerName        = "global-context"
 	maxRetries            = 10
 	storeFullRequeueDelay = 1 * time.Minute
+	// projectionLanguageCEL is the language label of the projection-language metric.
+	projectionLanguageCEL = "cel"
 )
 
 type controller struct {
@@ -55,7 +55,6 @@ type controller struct {
 	maxResponseLength  int64
 	apiCallTimeout     time.Duration
 	shouldUpdateStatus bool
-	jp                 jmespath.Interface
 }
 
 func NewController(
@@ -68,7 +67,6 @@ func NewController(
 	maxResponseLength int64,
 	apiCallTimeout time.Duration,
 	shouldUpdateStatus bool,
-	jp jmespath.Interface,
 ) controllers.Controller {
 	queue := workqueue.NewTypedRateLimitingQueueWithConfig(
 		workqueue.DefaultTypedControllerRateLimiter[any](),
@@ -85,7 +83,6 @@ func NewController(
 		maxResponseLength:  maxResponseLength,
 		apiCallTimeout:     apiCallTimeout,
 		shouldUpdateStatus: shouldUpdateStatus,
-		jp:                 jp,
 	}
 
 	if _, err := controllerutils.AddEventHandlersT(gceInformer.Informer(), c.addGTXEntry, c.updateGTXEntry, c.deleteGTXEntry); err != nil {
@@ -167,13 +164,8 @@ func (c *controller) reconcile(ctx context.Context, logger logr.Logger, key, _, 
 }
 
 // reportProjectionMetrics is the metrics.GlobalContextMetrics scrape callback, registered once
-// in NewController. It recomputes, from every current GlobalContextEntry, how many projections
-// use each language (jmespath vs cel) and - for jmespath projections - each of Kyverno's known
-// custom JMESPath functions, and reports those as gauges. This is a scrape-time snapshot of
-// current spec state, not a per-reconcile counter: the globalcontext controller is not
-// leader-elected (runs on every replica), so a counter incremented per reconcile would multiply
-// by replica count, while every replica recomputing the same gauge value from the same lister
-// is harmless.
+// in NewController. It recomputes the current number of GlobalContextEntry projections (all CEL)
+// as a gauge; a snapshot, not a per-reconcile counter, since every replica runs this controller.
 func (c *controller) reportProjectionMetrics(ctx context.Context, observer metric.Observer) error {
 	m := metrics.GetGlobalContextMetrics()
 	if m == nil {
@@ -184,29 +176,11 @@ func (c *controller) reportProjectionMetrics(ctx context.Context, observer metri
 		logger.Error(err, "failed to list global context entries for projection metrics")
 		return err
 	}
-	languageCounts := map[string]int{
-		deprecations.ProjectionLanguageJMESPath: 0,
-		deprecations.ProjectionLanguageCEL:      0,
-	}
-	functionCounts := map[string]int{}
+	count := 0
 	for _, gce := range gces {
-		for _, p := range gce.Spec.Projections {
-			language := deprecations.ProjectionLanguage(p.JMESPath, p.Expression)
-			languageCounts[language]++
-			if language != deprecations.ProjectionLanguageJMESPath {
-				continue
-			}
-			for _, fn := range jmespath.UsedFunctionNames(p.JMESPath) {
-				functionCounts[fn]++
-			}
-		}
+		count += len(gce.Spec.Projections)
 	}
-	for language, count := range languageCounts {
-		m.ObserveProjectionLanguage(ctx, observer, language, count)
-	}
-	for fn, count := range functionCounts {
-		m.ObserveJMESPathFunctionUsage(ctx, observer, fn, count)
-	}
+	m.ObserveProjectionLanguage(ctx, observer, projectionLanguageCEL, count)
 	return nil
 }
 
@@ -234,7 +208,6 @@ func (c *controller) makeStoreEntry(ctx context.Context, gce *kyvernov2beta1.Glo
 			logger,
 			gvr,
 			gce.Spec.KubernetesResource.Namespace,
-			c.jp,
 		)
 	}
 	return externalapi.New(
@@ -250,6 +223,5 @@ func (c *controller) makeStoreEntry(ctx context.Context, gce *kyvernov2beta1.Glo
 		c.maxResponseLength,
 		c.apiCallTimeout,
 		c.shouldUpdateStatus,
-		c.jp,
 	)
 }

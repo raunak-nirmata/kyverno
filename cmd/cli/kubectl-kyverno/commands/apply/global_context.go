@@ -9,7 +9,6 @@ import (
 	"github.com/kyverno/kyverno/pkg/cel/compiler"
 	"github.com/kyverno/kyverno/pkg/cel/requestbudget"
 	"github.com/kyverno/kyverno/pkg/clients/dclient"
-	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	gctxstore "github.com/kyverno/kyverno/pkg/globalcontext/store"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -44,7 +43,6 @@ func buildGlobalContextStore(
 	ctx context.Context,
 	gctxEntries []*kyvernov2.GlobalContextEntry,
 	client dclient.Interface,
-	jp jmespath.Interface,
 ) (gctxstore.Store, error) {
 	s := gctxstore.New(0)
 	for _, gce := range gctxEntries {
@@ -84,32 +82,14 @@ func buildGlobalContextStore(
 
 		projections := make(map[string]interface{})
 		for _, p := range gce.Spec.Projections {
-			var proj gctxstore.Projection
-			// Mirror the CRD's exactly-one-of rule. Without this the branch below takes
-			// expression and silently discards jmesPath, so a manifest the API server
-			// rejects would pass offline - the opposite of what this command is for.
-			switch {
-			case p.Expression != "" && p.JMESPath != "":
-				return nil, fmt.Errorf("projection %q for GlobalContextEntry %s sets both jmesPath and expression: exactly one is allowed", p.Name, gce.Name)
-			case p.Expression == "" && p.JMESPath == "":
-				return nil, fmt.Errorf("projection %q for GlobalContextEntry %s sets neither jmesPath nor expression: exactly one is required", p.Name, gce.Name)
+			if p.Expression == "" {
+				return nil, fmt.Errorf("projection %q for GlobalContextEntry %s has no expression: expression is required", p.Name, gce.Name)
 			}
-			if p.Expression != "" {
-				prog, errs := compiler.CompileGlobalContextProjection(field.NewPath("expression"), p.Expression)
-				if len(errs) > 0 {
-					return nil, fmt.Errorf("failed to compile projection %q for GlobalContextEntry %s: %w", p.Name, gce.Name, errs.ToAggregate())
-				}
-				proj = gctxstore.Projection{Name: p.Name, Program: prog}
-			} else {
-				if jp == nil {
-					return nil, fmt.Errorf("cannot build projection %q for GlobalContextEntry %s: JMESPath engine is required", p.Name, gce.Name)
-				}
-				query, err := jp.Query(p.JMESPath)
-				if err != nil {
-					return nil, fmt.Errorf("failed to parse projection %q for GlobalContextEntry %s: %w", p.Name, gce.Name, err)
-				}
-				proj = gctxstore.Projection{Name: p.Name, JP: query}
+			prog, errs := compiler.CompileGlobalContextProjection(field.NewPath("expression"), p.Expression)
+			if len(errs) > 0 {
+				return nil, fmt.Errorf("failed to compile projection %q for GlobalContextEntry %s: %w", p.Name, gce.Name, errs.ToAggregate())
 			}
+			proj := gctxstore.Projection{Name: p.Name, Program: prog}
 			result, err := proj.Evaluate(budgetCtx, objects)
 			if err != nil {
 				return nil, fmt.Errorf("failed to apply projection %q for GlobalContextEntry %s: %w", p.Name, gce.Name, err)

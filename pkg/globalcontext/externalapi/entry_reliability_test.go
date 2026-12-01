@@ -61,7 +61,7 @@ func TestEntry_Stop_DoesNotEmitCancellationEvents(t *testing.T) {
 	gce := reliabilityTestGCE()
 
 	e, err := New(context.Background(), gce, recorder, nil, nil, logr.Discard(),
-		client, gce.Spec.APICall.APICall, time.Hour, 0, time.Second, false, nil)
+		client, gce.Spec.APICall.APICall, time.Hour, 0, time.Second, false)
 	require.NoError(t, err)
 
 	select {
@@ -85,7 +85,7 @@ func TestEntry_APIErrorStillEmitsEvent(t *testing.T) {
 	gce := reliabilityTestGCE()
 
 	e, err := New(context.Background(), gce, recorder, nil, nil, logr.Discard(),
-		failedAPIClient{}, gce.Spec.APICall.APICall, time.Hour, 0, time.Second, false, nil)
+		failedAPIClient{}, gce.Spec.APICall.APICall, time.Hour, 0, time.Second, false)
 	require.NoError(t, err)
 	defer e.Stop()
 
@@ -105,7 +105,7 @@ func TestEntry_Publish_SerializesWithStop(t *testing.T) {
 
 	e, err := New(ctx, gce, &eventCollector{events: make(chan event.Info, 2)},
 		nil, nil, logr.Discard(), immediateAPIClient{},
-		gce.Spec.APICall.APICall, time.Hour, 0, time.Second, false, nil)
+		gce.Spec.APICall.APICall, time.Hour, 0, time.Second, false)
 	require.NoError(t, err)
 
 	entry := e.(*entry)
@@ -351,7 +351,7 @@ func TestEntry_Stop_CancelsInflightStatusRefresh(t *testing.T) {
 		canceled: make(chan struct{}),
 	}
 	e, err := New(context.Background(), gce, event.NewFake(), client, nil, logr.Discard(),
-		immediateAPIClient{}, gce.Spec.APICall.APICall, time.Hour, 0, time.Second, true, nil)
+		immediateAPIClient{}, gce.Spec.APICall.APICall, time.Hour, 0, time.Second, true)
 	require.NoError(t, err)
 
 	select {

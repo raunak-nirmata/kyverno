@@ -53,13 +53,12 @@ func attrValue(dp metricdata.DataPoint[int64], key string) (string, bool) {
 func TestGlobalContextMetrics_ObserveProjectionLanguage(t *testing.T) {
 	m := &globalContextMetrics{logger: logr.Discard()}
 	report := func(_ context.Context, observer metric.Observer) error {
-		m.ObserveProjectionLanguage(context.Background(), observer, "jmespath", 3)
-		m.ObserveProjectionLanguage(context.Background(), observer, "cel", 1)
+		m.ObserveProjectionLanguage(context.Background(), observer, "cel", 3)
 		return nil
 	}
 
 	points := collectGlobalContextMetrics(t, m, report, "kyverno_globalcontextentry_projection_language")
-	assert.Len(t, points, 2)
+	assert.Len(t, points, 1)
 
 	byLanguage := map[string]int64{}
 	for _, dp := range points {
@@ -67,32 +66,15 @@ func TestGlobalContextMetrics_ObserveProjectionLanguage(t *testing.T) {
 		assert.True(t, ok)
 		byLanguage[lang] = dp.Value
 	}
-	assert.Equal(t, int64(3), byLanguage["jmespath"])
-	assert.Equal(t, int64(1), byLanguage["cel"])
-}
-
-func TestGlobalContextMetrics_ObserveJMESPathFunctionUsage(t *testing.T) {
-	m := &globalContextMetrics{logger: logr.Discard()}
-	report := func(_ context.Context, observer metric.Observer) error {
-		m.ObserveJMESPathFunctionUsage(context.Background(), observer, "add", 2)
-		return nil
-	}
-
-	points := collectGlobalContextMetrics(t, m, report, "kyverno_globalcontextentry_jmespath_function_usage")
-	assert.Len(t, points, 1)
-	fn, ok := attrValue(points[0], "function")
-	assert.True(t, ok)
-	assert.Equal(t, "add", fn)
-	assert.Equal(t, int64(2), points[0].Value)
+	assert.Equal(t, int64(3), byLanguage["cel"])
 }
 
 func TestGlobalContextMetrics_NilInstrumentGuard(t *testing.T) {
 	m := &globalContextMetrics{logger: logr.Discard()}
 
-	// Neither instrument was created (e.g. meter.Int64ObservableGauge failed); observing
+	// The instrument was not created (e.g. meter.Int64ObservableGauge failed); observing
 	// must not panic even with a nil observer.
 	assert.NotPanics(t, func() {
-		m.ObserveProjectionLanguage(context.Background(), nil, "jmespath", 1)
-		m.ObserveJMESPathFunctionUsage(context.Background(), nil, "add", 1)
+		m.ObserveProjectionLanguage(context.Background(), nil, "cel", 1)
 	})
 }

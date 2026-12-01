@@ -12,7 +12,7 @@ import (
 )
 
 // benchmarkCollectionQuery models a full-collection projection without
-// measuring JMESPath parsing, informer scheduling, or the coalescing delay.
+// measuring CEL compilation, informer scheduling, or the coalescing delay.
 type benchmarkCollectionQuery struct{}
 
 func (benchmarkCollectionQuery) Search(data interface{}) (interface{}, error) {
@@ -31,7 +31,7 @@ func newBenchmarkProjectionEntry(objects []runtime.Object) *entry {
 		gce:      &kyvernov2beta1.GlobalContextEntry{},
 		eventGen: &mockEventGen{},
 		projections: []store.Projection{
-			{Name: "resource-count", JP: benchmarkCollectionQuery{}},
+			{Name: "resource-count", Program: queryProgram{query: benchmarkCollectionQuery{}}},
 		},
 		projected: make(map[string]interface{}),
 	}
@@ -40,7 +40,7 @@ func newBenchmarkProjectionEntry(objects []runtime.Object) *entry {
 // BenchmarkProjectionRecomputations compares legacy per-event full scans
 // against one full-snapshot refresh for the same synthetic workload.
 // This isolates recomputation cost; it is not an end-to-end latency,
-// full JMESPath, or production-performance benchmark.
+// full CEL, or production-performance benchmark.
 //
 // Run with -run '^$' -bench BenchmarkProjectionRecomputations -benchmem -count=5.
 func BenchmarkProjectionRecomputations(b *testing.B) {
