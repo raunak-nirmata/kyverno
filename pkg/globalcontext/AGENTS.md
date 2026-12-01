@@ -13,16 +13,19 @@ controller docs.
   idiom (`v, ok := m[k]`) to distinguish "cached nil" from "never computed" — a bare `v == nil`
   check collapses the two and misreports a valid nil result as "no data available".
 - CEL projections (`expression`) keep their CEL-native numeric type (`int64`, `uint64`, or
-  `float64`); the JMESPath twin (`jmesPath`) always produces `float64`. The two are not
-  interchangeable in downstream arithmetic even for projections on the same entry.
+  `float64`). The removed `jmesPath` field always produced `float64`, so arithmetic written
+  against a former JMESPath result may need an explicit conversion.
+- `expression` is required. A `jmesPath` projection stored before 1.21 is pruned by the API server and
+  reads back without `expression`; `k8sresource.New` and `externalapi.New` then fail with a
+  `has no expression` error and emit a `PolicyError` Event on the entry.
 - Projections re-evaluate on the refresh path, not at read time: `k8sresource` recomputes on every
   informer add/update/delete event (`recomputeProjections`, invoked from the handler goroutine);
   `externalapi` recomputes on its poll tick (`setData`). `Get` only ever returns the last cached
   result.
 
-## JMESPath-to-CEL projection translation
+## Translating a former jmesPath projection to expression
 
-Migrating a projection's `jmesPath` to `expression` is not a mechanical find-replace. The shapes
+Migrating a projection's former `jmesPath` to `expression` is not a mechanical find-replace. The shapes
 below are the ones that actually occur in this repo's conformance fixtures
 (`test/conformance/chainsaw/*/context/*/gctxentry.yaml`); verify any expression you write against
 its downstream consumer, not just against the JMESPath source.
@@ -39,14 +42,14 @@ entry's `object` is the parsed response (so `object.items...`), while a `kuberne
 entry's `object` is already the list (so `object.filter(...)`, no `.items`).
 
 This repo does not maintain a full JMESPath-to-CEL function parity table here; see issue #18341 for
-the usage-metric-driven approach to that broader question.
+the broader question.
 
 ## Cache reads
 
 - Objects returned by a shared informer/lister are not owned by the consumer.
   Do not expose or mutate `unstructured.Unstructured.Object` from the informer.
 - `k8sresource.listObjects` must return independent deep-copied snapshots,
-  including nested maps and slices, before JMESPath evaluation or policy use.
+  including nested maps and slices, before projection evaluation or policy use.
 - Preserve isolation in both directions: changing a returned snapshot cannot
   alter the lister cache, and later cache changes cannot mutate that snapshot.
 

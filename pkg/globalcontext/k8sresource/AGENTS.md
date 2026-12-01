@@ -1,11 +1,11 @@
 # Kubernetes-resource-backed GlobalContextEntry projections
 
-This package owns the dynamic informer and derived JMESPath projections for a
+This package owns the dynamic informer and derived CEL projections for a
 Kubernetes-resource-backed GlobalContextEntry. Keep these invariants when
 changing event handling or projection lifecycle:
 
 - Informer Add, Update, and Delete callbacks must be nonblocking and must not
-  enumerate the cache or evaluate JMESPath queries. A capacity-one dirty signal
+  enumerate the cache or evaluate projections. A capacity-one dirty signal
   is sufficient because refresh always reads the entire latest lister snapshot.
 - Wait until informer cache synchronization has succeeded before computing and
   publishing the initial projections. New must return only after an initial

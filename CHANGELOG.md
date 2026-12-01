@@ -9,9 +9,28 @@
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+### Removed
+
+- Removed `jmesPath` from `GlobalContextEntry` projections in `v2`, `v2alpha1`, and `v2beta1`. `expression` (CEL) is now required.
+- Removed the `kyverno jp` command and the `pkg/engine/jmespath` function registry.
+- Removed the `kyverno_globalcontextentry_jmespath_function_usage` metric. `kyverno_globalcontextentry_projection_language` remains and now reports `cel` only.
+- Removed `globalContextEntries[].fieldPath` and `globalContextEntries[].projections[].path` from the `cli.kyverno.io/v1alpha1` `Test` API. Use `projections[].expression` (CEL, with `object` bound to the mock root). Test files that still set either field fail to load with an unknown-field error.
+
+### Known gaps
+
+- Some JMESPath functions have no verified CEL equivalent yet (`time_*`, `sum`, `path_canonicalize`, `to_boolean`, windows path functions, and `regex_replace_all_literal`).
+- CEL projections keep CEL-native numeric types (`int`, `uint`, `double`) instead of the `float64` that JMESPath always produced.
+
 ### Note
 
 - Changed `--exceptionNamespace` so that leaving it unset now accepts no `PolicyException` resources, instead of behaving like `*`. Set it to a concrete namespace to keep exceptions working; `*` also works, but under `*` a namespaced policy only accepts exceptions filed in its own namespace, not from an arbitrary shared namespace.
+- Before you upgrade, check for `GlobalContextEntry` objects that still use `jmesPath`. The API server prunes the field on read after the upgrade, so the projection is lost, the entry is not cached, and the controller emits a `PolicyError` Event (`kubectl describe gctxentry <name>`) with `has no expression` until you re-apply the entry with `expression`. The output of this command must be empty before you apply the 1.21 CRDs:
+
+  ```sh
+  kubectl get globalcontextentries -o json | jq -r '.items[] | select(any(.spec.projections[]?; has("jmesPath"))) | .metadata.name'
+  ```
+
+  Re-applying a stale manifest after the upgrade fails: with the default `--validate=strict`, `kubectl` rejects the unknown `jmesPath` field, and with `--validate=ignore` the API server rejects the write because `expression` is required.
 
 ## v1.13.0
 

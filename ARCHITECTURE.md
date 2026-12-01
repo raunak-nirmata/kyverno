@@ -49,8 +49,7 @@ packages' *interface* types as a function parameter is fine and common — the g
 interfaces — the rule is about what constructs the concrete client, not what type a function signature names).
 
 **Policy engine core:** the legacy (`kyverno.io`) rule-evaluation engine was deleted in #17710 PR 4. `pkg/engine` is
-now a shared library consumed by the CEL engines, GCE, and the CLI: JMESPath variable substitution and condition
-evaluation, context/apicall loading (with SSRF hardening), strategic-merge mutate patch generation, and the shared
+now a shared library consumed by the CEL engines, GCE, and the CLI: context/apicall loading (with SSRF hardening), strategic-merge mutate patch generation, and the shared
 `api` result/policy types (`EngineResponse`, `RuleResponse`, `GenericPolicy`) — there is no `PolicyContext` type or
 copy-on-write mechanism in this tree any more. `pkg/cel` is the CEL-based engine stack for `policies.kyverno.io` types,
 split by policy kind: `vpol` (ValidatingPolicy), `mpol` (MutatingPolicy), `gpol` (GeneratingPolicy), `dpol`
@@ -62,7 +61,7 @@ kinds. `pkg/image` holds all image signature/attestation verification — cosign
 handles TUF trust-root management for the cosign verifiers. See [pkg/image/AGENTS.md](pkg/image/AGENTS.md).
 
 **Policy lifecycle / admission:** `pkg/policy`, `pkg/validation`,
-`pkg/globalcontext` (`GlobalContextEntry` caching for JMESPath/CEL context). `pkg/webhooks` holds the actual
+`pkg/globalcontext` (`GlobalContextEntry` caching for CEL context). `pkg/webhooks` holds the actual
 `AdmissionReview` HTTP handlers — the
 synchronous validate/mutate path returns immediately, while CEL `gpol`/`mpol` generate/mutate-existing rules are
 queued as `UpdateRequest`s for `pkg/background` to process asynchronously (legacy `kyverno.io/v1` generate/

@@ -18,15 +18,11 @@ an engine in its own right.
   general robustness, and the blocked-range error intentionally omits the resolved address. `httpclient.go`
   separately handles the scoped ServiceAccount token (custom audience) used for outbound calls.
 - `context`: down to `context/resolvers`, two `engineapi.ConfigmapResolver` implementations
-  (informer-based and client-based) used to fetch ConfigMaps for context-entry resolution. The JMESPath/CEL
-  context store, its `Checkpoint`/`Restore`/`Reset` stack, and the `apicall`/`configmap`/`globalcontext`/
+  (informer-based and client-based) used to fetch ConfigMaps for context-entry resolution. The context store, its `Checkpoint`/`Restore`/`Reset` stack, and the `apicall`/`configmap`/`globalcontext`/
   `imagedata`/variable loaders that used to live here were deleted with the legacy rule-evaluation engine.
 - `variables` no longer exists: `ReplaceAllVars`/`SubstituteAll`, condition evaluation
   (`AnyAllConditions`/`Condition`/`ConditionOperator`), and `variables/regex` were deleted with the legacy
   rule-evaluation engine and `api/kyverno/v1` (#17713 section 3) and no longer exist here.
-- `jmespath`: the custom JMESPath function registry (`NewFunctionRegistry`), used by the global context
-  controller/store (`pkg/controllers/globalcontext`, `pkg/globalcontext/**`), the CLI, and
-  `cmd/internal`/`cmd/background-controller` bootstrap — not by `pkg/cel`.
 - `anchor`, `pattern`, `validate`, `operator`, `wildcards`: pattern/anchor matching and JSON
   traversal primitives, originally written for legacy rule validation. Still live in the admission path:
   `anchor` is imported by `wildcards`, `validate`, and `mutate/patch` (which is itself on the
