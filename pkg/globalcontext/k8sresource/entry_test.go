@@ -744,4 +744,7 @@ func TestEntry_New_EmptyExpressionEmitsEvent(t *testing.T) {
 	require.Len(t, eventGen.events, 1)
 	assert.Equal(t, event.PolicyError, eventGen.events[0].Reason)
 	assert.Equal(t, "test-gce", eventGen.events[0].Regarding.Name)
+	// the fixture has empty TypeMeta, as lister objects do; kind and apiVersion must still be set
+	assert.Equal(t, "GlobalContextEntry", eventGen.events[0].Regarding.Kind)
+	assert.Equal(t, "kyverno.io/v2beta1", eventGen.events[0].Regarding.APIVersion)
 }

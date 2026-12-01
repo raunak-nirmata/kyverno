@@ -13,7 +13,6 @@ import (
 	"github.com/kyverno/kyverno/pkg/event"
 	entryevent "github.com/kyverno/kyverno/pkg/globalcontext/event"
 	"github.com/kyverno/kyverno/pkg/globalcontext/store"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
@@ -225,13 +224,7 @@ func newWithChangesAndObserver(
 
 		if reportError {
 			eventErr := fmt.Errorf("failed to run informer for %s: %w", gvr, err)
-			eventGen.Add(entryevent.NewErrorEvent(corev1.ObjectReference{
-				APIVersion: gce.APIVersion,
-				Kind:       gce.Kind,
-				Name:       gce.Name,
-				Namespace:  gce.Namespace,
-				UID:        gce.UID,
-			}, eventErr))
+			eventGen.Add(entryevent.NewErrorEvent(entryevent.ObjectReference(gce), eventErr))
 		}
 	})
 	if err != nil {
@@ -245,13 +238,7 @@ func newWithChangesAndObserver(
 		for _, p := range gce.Spec.Projections {
 			if p.Expression == "" {
 				err := fmt.Errorf("projection %q has no expression: a jmesPath projection from before 1.21 is pruned by the API server, re-apply the entry with expression", p.Name)
-				eventGen.Add(entryevent.NewErrorEvent(corev1.ObjectReference{
-					APIVersion: gce.APIVersion,
-					Kind:       gce.Kind,
-					Name:       gce.Name,
-					Namespace:  gce.Namespace,
-					UID:        gce.UID,
-				}, err))
+				eventGen.Add(entryevent.NewErrorEvent(entryevent.ObjectReference(gce), err))
 				cancel()
 				return nil, err
 			}
@@ -314,13 +301,7 @@ func newWithChangesAndObserver(
 		} else {
 			err = fmt.Errorf("failed to sync cache for %s: timed out after %s waiting for the informer to sync", gvr, cacheSyncTimeout)
 		}
-		eventGen.Add(entryevent.NewErrorEvent(corev1.ObjectReference{
-			APIVersion: gce.APIVersion,
-			Kind:       gce.Kind,
-			Name:       gce.Name,
-			Namespace:  gce.Namespace,
-			UID:        gce.UID,
-		}, err))
+		eventGen.Add(entryevent.NewErrorEvent(entryevent.ObjectReference(gce), err))
 		return nil, err
 	}
 
@@ -386,13 +367,7 @@ func (e *entry) listObjects() ([]interface{}, error) {
 func (e *entry) recomputeProjections(ctx context.Context) {
 	list, err := e.listObjects()
 	if err != nil {
-		e.eventGen.Add(entryevent.NewErrorEvent(corev1.ObjectReference{
-			APIVersion: e.gce.APIVersion,
-			Kind:       e.gce.Kind,
-			Name:       e.gce.Name,
-			Namespace:  e.gce.Namespace,
-			UID:        e.gce.UID,
-		}, err))
+		e.eventGen.Add(entryevent.NewErrorEvent(entryevent.ObjectReference(e.gce), err))
 		return
 	}
 
@@ -409,13 +384,7 @@ func (e *entry) recomputeProjections(ctx context.Context) {
 		result, err := proj.Evaluate(ctx, list)
 		if err != nil {
 			err = fmt.Errorf("failed to apply projection %q: %w (for kubernetesResource entries, object is the list of matching objects, not {\"items\": [...]})", proj.Name, err)
-			e.eventGen.Add(entryevent.NewErrorEvent(corev1.ObjectReference{
-				APIVersion: e.gce.APIVersion,
-				Kind:       e.gce.Kind,
-				Name:       e.gce.Name,
-				Namespace:  e.gce.Namespace,
-				UID:        e.gce.UID,
-			}, err))
+			e.eventGen.Add(entryevent.NewErrorEvent(entryevent.ObjectReference(e.gce), err))
 			continue
 		}
 		updated[proj.Name] = result

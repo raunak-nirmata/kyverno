@@ -807,4 +807,7 @@ func TestEntry_New_EmptyExpressionEmitsEvent(t *testing.T) {
 	info := <-recorder.events
 	assert.Equal(t, event.PolicyError, info.Reason)
 	assert.Equal(t, "test-gce", info.Regarding.Name)
+	// the fixture has empty TypeMeta, as lister objects do; kind and apiVersion must still be set
+	assert.Equal(t, "GlobalContextEntry", info.Regarding.Kind)
+	assert.Equal(t, "kyverno.io/v2beta1", info.Regarding.APIVersion)
 }

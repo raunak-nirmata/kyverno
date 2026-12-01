@@ -19,7 +19,6 @@ import (
 	entryevent "github.com/kyverno/kyverno/pkg/globalcontext/event"
 	"github.com/kyverno/kyverno/pkg/globalcontext/store"
 	controllerutils "github.com/kyverno/kyverno/pkg/utils/controller"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -59,13 +58,7 @@ func New(
 	for _, p := range gce.Spec.Projections {
 		if p.Expression == "" {
 			err := fmt.Errorf("projection %q has no expression: a jmesPath projection from before 1.21 is pruned by the API server, re-apply the entry with expression", p.Name)
-			eventGen.Add(entryevent.NewErrorEvent(corev1.ObjectReference{
-				APIVersion: gce.APIVersion,
-				Kind:       gce.Kind,
-				Name:       gce.Name,
-				Namespace:  gce.Namespace,
-				UID:        gce.UID,
-			}, err))
+			eventGen.Add(entryevent.NewErrorEvent(entryevent.ObjectReference(gce), err))
 			cancel()
 			return nil, err
 		}
@@ -108,13 +101,7 @@ func New(
 				if err != nil {
 					e.setData(ctx, nil, err)
 					logger.Error(err, "failed to get data from api caller")
-					eventGen.Add(entryevent.NewErrorEvent(corev1.ObjectReference{
-						APIVersion: gce.APIVersion,
-						Kind:       gce.Kind,
-						Name:       gce.Name,
-						Namespace:  gce.Namespace,
-						UID:        gce.UID,
-					}, err))
+					eventGen.Add(entryevent.NewErrorEvent(entryevent.ObjectReference(gce), err))
 				} else {
 					e.setData(ctx, data, nil)
 					logger.V(4).Info("api call success", "data", data)
