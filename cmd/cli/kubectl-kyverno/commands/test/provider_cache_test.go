@@ -1264,7 +1264,7 @@ globalContextEntries:
       tier: production
     projections:
       - name: tier
-        path: tier
+        expression: object.tier
 apiCallResponses:
   - url: https://api.example.com/status
     method: GET

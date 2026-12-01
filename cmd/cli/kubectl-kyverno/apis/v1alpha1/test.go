@@ -110,23 +110,16 @@ type APICallResponse struct {
 	Body runtime.RawExtension `json:"body"`
 }
 
-// GlobalContextProjection pairs a policy-visible name with a JMESPath or CEL expression over
-// the mock root. Mirrors GlobalContextEntryProjection's exactly-one-of jmesPath/expression
-// contract (api/kyverno/v2beta1), so a test fixture can mock either kind of projection.
+// GlobalContextProjection pairs a policy-visible name with a CEL expression over the mock root.
 type GlobalContextProjection struct {
 	// Name is the key policies see on the mocked global context object.
 	Name string `json:"name"`
 
-	// Path is a JMESPath expression evaluated against the root after FieldPath (if any) is applied.
-	// Mutually exclusive with Expression.
-	// +optional
-	Path string `json:"path,omitempty"`
-
-	// Expression is a CEL expression evaluated against the root after FieldPath (if any) is
-	// applied, bound to the `object` variable, matching the real GlobalContextEntry projection's
-	// expression field. Mutually exclusive with Path.
-	// +optional
-	Expression string `json:"expression,omitempty"`
+	// Expression is a CEL expression evaluated against the root, bound to the `object`
+	// variable, matching the real GlobalContextEntry projection's expression field.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	Expression string `json:"expression"`
 }
 
 // GlobalContextEntryValue provides static data for a named GlobalContextEntry.
@@ -151,11 +144,7 @@ type GlobalContextEntryValue struct {
 	// +kubebuilder:validation:Optional
 	ResourceFiles []string `json:"resourceFiles,omitempty"`
 
-	// FieldPath is an optional JMESPath applied to decoded Data (or the resources list) to produce the root before projections.
-	FieldPath string `json:"fieldPath,omitempty"`
-
-	// Projections are optional named extracts, each written in either JMESPath or CEL
-	// (see GlobalContextProjection).
+	// Projections are optional named CEL extracts (see GlobalContextProjection).
 	Projections []GlobalContextProjection `json:"projections,omitempty"`
 }
 
@@ -258,13 +247,8 @@ func ValidateGlobalContextEntries(entries []GlobalContextEntryValue) error {
 			if strings.TrimSpace(p.Name) == "" {
 				return fmt.Errorf("globalContextEntries entry %q: projection name is required", e.Name)
 			}
-			hasPath := strings.TrimSpace(p.Path) != ""
-			hasExpression := strings.TrimSpace(p.Expression) != ""
-			if hasPath && hasExpression {
-				return fmt.Errorf("globalContextEntries entry %q projection %q: path and expression are mutually exclusive", e.Name, p.Name)
-			}
-			if !hasPath && !hasExpression {
-				return fmt.Errorf("globalContextEntries entry %q projection %q: one of path or expression is required", e.Name, p.Name)
+			if strings.TrimSpace(p.Expression) == "" {
+				return fmt.Errorf("globalContextEntries entry %q projection %q: expression is required", e.Name, p.Name)
 			}
 		}
 

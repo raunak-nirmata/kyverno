@@ -302,7 +302,7 @@ func TestValidateGlobalContextEntries(t *testing.T) {
 			Name: "g",
 			Data: &runtime.RawExtension{Raw: []byte(`{}`)},
 			Projections: []GlobalContextProjection{
-				{Name: "items", Path: "deployments"},
+				{Name: "items", Expression: "object.deployments"},
 			},
 		}})
 		if err != nil {
@@ -393,33 +393,23 @@ func TestValidateGlobalContextEntries(t *testing.T) {
 		err := ValidateGlobalContextEntries([]GlobalContextEntryValue{{
 			Name:        "g",
 			Data:        &runtime.RawExtension{Raw: []byte(`{}`)},
-			Projections: []GlobalContextProjection{{Name: "", Path: "p"}},
+			Projections: []GlobalContextProjection{{Name: "", Expression: "object"}},
 		}})
 		if err == nil || !strings.Contains(err.Error(), "projection name") {
 			t.Fatalf("got %v", err)
 		}
 	})
-	t.Run("projection missing path and expression", func(t *testing.T) {
+	t.Run("projection missing expression", func(t *testing.T) {
 		err := ValidateGlobalContextEntries([]GlobalContextEntryValue{{
 			Name:        "g",
 			Data:        &runtime.RawExtension{Raw: []byte(`{}`)},
-			Projections: []GlobalContextProjection{{Name: "n", Path: " "}},
+			Projections: []GlobalContextProjection{{Name: "n", Expression: " "}},
 		}})
-		if err == nil || !strings.Contains(err.Error(), "one of path or expression is required") {
+		if err == nil || !strings.Contains(err.Error(), "expression is required") {
 			t.Fatalf("got %v", err)
 		}
 	})
-	t.Run("projection path and expression mutually exclusive", func(t *testing.T) {
-		err := ValidateGlobalContextEntries([]GlobalContextEntryValue{{
-			Name:        "g",
-			Data:        &runtime.RawExtension{Raw: []byte(`{}`)},
-			Projections: []GlobalContextProjection{{Name: "n", Path: "p", Expression: "object"}},
-		}})
-		if err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
-			t.Fatalf("got %v", err)
-		}
-	})
-	t.Run("projection expression only is valid", func(t *testing.T) {
+	t.Run("projection with expression is valid", func(t *testing.T) {
 		err := ValidateGlobalContextEntries([]GlobalContextEntryValue{{
 			Name:        "g",
 			Data:        &runtime.RawExtension{Raw: []byte(`{}`)},

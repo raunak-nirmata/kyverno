@@ -72,7 +72,7 @@ func TestMockEntry_GetProjection(t *testing.T) {
 		Name: "g",
 		Data: &runtime.RawExtension{Raw: raw},
 		Projections: []v1alpha1.GlobalContextProjection{
-			{Name: "items", Path: "items"},
+			{Name: "items", Expression: "object.items"},
 		},
 	}})
 	ent, ok := m.Get("g")
@@ -104,7 +104,7 @@ func TestMockErrorEntry(t *testing.T) {
 	m := NewMockGCtxStore([]v1alpha1.GlobalContextEntryValue{{
 		Name:        "bad",
 		Data:        nil,
-		Projections: []v1alpha1.GlobalContextProjection{{Name: "n", Path: "p"}},
+		Projections: []v1alpha1.GlobalContextProjection{{Name: "n", Expression: "object.p"}},
 	}})
 	ent, ok := m.Get("bad")
 	if !ok {
@@ -172,7 +172,7 @@ func TestMockGCtxStore_ResourcesBackedProjection(t *testing.T) {
 			{Raw: dep},
 		},
 		Projections: []v1alpha1.GlobalContextProjection{
-			{Name: "names", Path: "[*].metadata.name"},
+			{Name: "names", Expression: "object.map(i, i.metadata.name)"},
 		},
 	}})
 	ent, ok := m.Get("proj-deps")

@@ -9,13 +9,10 @@ import (
 
 	"github.com/kyverno/kyverno/cmd/cli/kubectl-kyverno/apis/v1alpha1"
 	"github.com/kyverno/kyverno/pkg/cel/requestbudget"
-	"github.com/kyverno/kyverno/pkg/config"
-	"github.com/kyverno/kyverno/pkg/engine/jmespath"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
 func TestResolveGlobalContextMockData(t *testing.T) {
-	jp := jmespath.New(config.NewDefaultConfiguration(false))
 	raw := func(v interface{}) *runtime.RawExtension {
 		b, err := json.Marshal(v)
 		if err != nil {
@@ -33,10 +30,10 @@ func TestResolveGlobalContextMockData(t *testing.T) {
 				},
 			}),
 			Projections: []v1alpha1.GlobalContextProjection{
-				{Name: "items", Path: "deployments"},
+				{Name: "items", Expression: "object.deployments"},
 			},
 		}
-		got, err := resolveGlobalContextMockData(jp, entry)
+		got, err := ResolveGlobalContextMockData(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,32 +47,9 @@ func TestResolveGlobalContextMockData(t *testing.T) {
 		}
 	})
 
-	t.Run("fieldPath then projections", func(t *testing.T) {
-		entry := v1alpha1.GlobalContextEntryValue{
-			Name:      "g",
-			FieldPath: "root",
-			Data: raw(map[string]interface{}{
-				"root": map[string]interface{}{
-					"deployments": []interface{}{"x", "y"},
-				},
-			}),
-			Projections: []v1alpha1.GlobalContextProjection{
-				{Name: "items", Path: "deployments"},
-			},
-		}
-		got, err := resolveGlobalContextMockData(jp, entry)
-		if err != nil {
-			t.Fatal(err)
-		}
-		m := got.(map[string]interface{})
-		if len(m["items"].([]interface{})) != 2 {
-			t.Fatalf("%#v", got)
-		}
-	})
-
 	t.Run("empty data no projections", func(t *testing.T) {
 		entry := v1alpha1.GlobalContextEntryValue{Name: "g"}
-		got, err := resolveGlobalContextMockData(jp, entry)
+		got, err := ResolveGlobalContextMockData(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -89,22 +63,10 @@ func TestResolveGlobalContextMockData(t *testing.T) {
 			Name: "g",
 			Data: nil,
 			Projections: []v1alpha1.GlobalContextProjection{
-				{Name: "x", Path: "y"},
+				{Name: "x", Expression: "object.y"},
 			},
 		}
-		_, err := resolveGlobalContextMockData(jp, entry)
-		if err == nil {
-			t.Fatal("expected error")
-		}
-	})
-
-	t.Run("invalid fieldPath", func(t *testing.T) {
-		entry := v1alpha1.GlobalContextEntryValue{
-			Name:      "g",
-			FieldPath: "this is not valid jmespath {{{",
-			Data:      raw(map[string]interface{}{"a": 1}),
-		}
-		_, err := resolveGlobalContextMockData(jp, entry)
+		_, err := ResolveGlobalContextMockData(entry)
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -123,7 +85,7 @@ func TestResolveGlobalContextMockData(t *testing.T) {
 				{Name: "count", Expression: "object.deployments.size()"},
 			},
 		}
-		got, err := resolveGlobalContextMockData(jp, entry)
+		got, err := ResolveGlobalContextMockData(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -134,32 +96,6 @@ func TestResolveGlobalContextMockData(t *testing.T) {
 		count, ok := m["count"].(int64)
 		if !ok || count != 2 {
 			t.Fatalf("count: %#v", m["count"])
-		}
-	})
-
-	t.Run("CEL expression and JMESPath projections together", func(t *testing.T) {
-		entry := v1alpha1.GlobalContextEntryValue{
-			Name: "g",
-			Data: raw(map[string]interface{}{
-				"deployments": []interface{}{
-					map[string]interface{}{"name": "a"},
-				},
-			}),
-			Projections: []v1alpha1.GlobalContextProjection{
-				{Name: "fromCEL", Expression: "object.deployments.size()"},
-				{Name: "fromJMESPath", Path: "deployments"},
-			},
-		}
-		got, err := resolveGlobalContextMockData(jp, entry)
-		if err != nil {
-			t.Fatal(err)
-		}
-		m := got.(map[string]interface{})
-		if m["fromCEL"].(int64) != 1 {
-			t.Fatalf("fromCEL: %#v", m["fromCEL"])
-		}
-		if items, ok := m["fromJMESPath"].([]interface{}); !ok || len(items) != 1 {
-			t.Fatalf("fromJMESPath: %#v", m["fromJMESPath"])
 		}
 	})
 
@@ -188,7 +124,7 @@ func TestResolveGlobalContextMockData(t *testing.T) {
 				{Name: "p0", Expression: "(object.blob + object.blob).size()"},
 			},
 		}
-		got, err := resolveGlobalContextMockData(jp, single)
+		got, err := ResolveGlobalContextMockData(single)
 		if err != nil {
 			t.Fatalf("a single projection must fit the ceiling, got %v", err)
 		}
@@ -196,7 +132,7 @@ func TestResolveGlobalContextMockData(t *testing.T) {
 			t.Fatalf("expected a value from the single projection, got %#v", got)
 		}
 
-		_, err = resolveGlobalContextMockData(jp, entry)
+		_, err = ResolveGlobalContextMockData(entry)
 		if err == nil {
 			t.Fatal("expected the shared per-entry budget to be exceeded")
 		}
@@ -213,7 +149,7 @@ func TestResolveGlobalContextMockData(t *testing.T) {
 				{Name: "x", Expression: "object.sizee()"},
 			},
 		}
-		_, err := resolveGlobalContextMockData(jp, entry)
+		_, err := ResolveGlobalContextMockData(entry)
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -221,7 +157,6 @@ func TestResolveGlobalContextMockData(t *testing.T) {
 }
 
 func TestResolveResourcesMockData(t *testing.T) {
-	jp := jmespath.New(config.NewDefaultConfiguration(false))
 	rawResource := func(v map[string]interface{}) runtime.RawExtension {
 		b, err := json.Marshal(v)
 		if err != nil {
@@ -251,7 +186,7 @@ func TestResolveResourcesMockData(t *testing.T) {
 				rawResource(dep2),
 			},
 		}
-		got, err := resolveGlobalContextMockData(jp, entry)
+		got, err := ResolveGlobalContextMockData(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -282,10 +217,10 @@ func TestResolveResourcesMockData(t *testing.T) {
 				rawResource(dep2),
 			},
 			Projections: []v1alpha1.GlobalContextProjection{
-				{Name: "names", Path: "[*].metadata.name"},
+				{Name: "names", Expression: "object.map(i, i.metadata.name)"},
 			},
 		}
-		got, err := resolveGlobalContextMockData(jp, entry)
+		got, err := ResolveGlobalContextMockData(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -302,32 +237,7 @@ func TestResolveResourcesMockData(t *testing.T) {
 		}
 	})
 
-	t.Run("resources with fieldPath", func(t *testing.T) {
-		// fieldPath on a list: "[0]" picks the first element
-		entry := v1alpha1.GlobalContextEntryValue{
-			Name:      "g",
-			FieldPath: "[0]",
-			Resources: []runtime.RawExtension{
-				rawResource(dep1),
-				rawResource(dep2),
-			},
-		}
-		got, err := resolveGlobalContextMockData(jp, entry)
-		if err != nil {
-			t.Fatal(err)
-		}
-		m, ok := got.(map[string]interface{})
-		if !ok {
-			t.Fatalf("expected map[string]interface{}, got %T", got)
-		}
-		meta := m["metadata"].(map[string]interface{})
-		if meta["name"] != "dep-1" {
-			t.Fatalf("expected dep-1, got %v", meta["name"])
-		}
-	})
-
 	t.Run("resources with length projection", func(t *testing.T) {
-		// Mimics: globalReference jmesPath "items | length(@)"
 		entry := v1alpha1.GlobalContextEntryValue{
 			Name: "g",
 			Resources: []runtime.RawExtension{
@@ -335,19 +245,19 @@ func TestResolveResourcesMockData(t *testing.T) {
 				rawResource(dep2),
 			},
 			Projections: []v1alpha1.GlobalContextProjection{
-				{Name: "count", Path: "length(@)"},
+				{Name: "count", Expression: "object.size()"},
 			},
 		}
-		got, err := resolveGlobalContextMockData(jp, entry)
+		got, err := ResolveGlobalContextMockData(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
 		m := got.(map[string]interface{})
-		count, ok := m["count"].(float64)
+		count, ok := m["count"].(int64)
 		if !ok {
-			t.Fatalf("expected float64, got %T: %v", m["count"], m["count"])
+			t.Fatalf("expected int64, got %T: %v", m["count"], m["count"])
 		}
-		if int(count) != 2 {
+		if count != 2 {
 			t.Fatalf("expected 2, got %v", count)
 		}
 	})
@@ -358,7 +268,7 @@ func TestResolveResourcesMockData(t *testing.T) {
 			Resources: []runtime.RawExtension{},
 		}
 		// Empty but non-nil Resources slice → routes to resolveResourcesMockData → returns empty []interface{}
-		got, err := resolveGlobalContextMockData(jp, entry)
+		got, err := ResolveGlobalContextMockData(entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -378,7 +288,7 @@ func TestResolveResourcesMockData(t *testing.T) {
 				{Raw: []byte(`{invalid`)},
 			},
 		}
-		_, err := resolveGlobalContextMockData(jp, entry)
+		_, err := ResolveGlobalContextMockData(entry)
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -391,7 +301,7 @@ func TestResolveResourcesMockData(t *testing.T) {
 				{Raw: []byte(`null`)},
 			},
 		}
-		_, err := resolveGlobalContextMockData(jp, entry)
+		_, err := ResolveGlobalContextMockData(entry)
 		if err == nil {
 			t.Fatal("expected error")
 		}
